@@ -11,12 +11,52 @@ if git config --local --get core.hooksPath >/dev/null 2>&1; then
     log_record "$HOOK_NAME" "local_hooks_path_check" "WARN" "Local core.hooksPath is set and may conflict."
 fi
 
+ROOT_DIR=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+
 STAGED="$(git diff --cached --name-only 2>/dev/null || true)"
 if [ -n "$STAGED" ]; then
     TEST_PATTERN='(^|/)(tests?|__tests__|spec)(/|$)|[Tt]ests?\.[A-Za-z]+$|_test\.[A-Za-z]+$|\.test\.[A-Za-z]+$'
     SOURCE_EXT_PATTERN='\.(swift|ts|tsx|js|jsx|py|go|rb|java|kt|kts|dart|rs|c|cc|cpp|h|hpp|m|mm|cs|php|scala|sh)$'
     # [2026-10-08 ADD] 配布済みの第三者コードはテスト変更の対象外にする。
-    VENDOR_PATTERN='(^|/)(vendor|third_party|third-party|node_modules)/|^\.obsidian/plugins/obsidian-local-rest-api/'
+    # [2026-11-01 MOD] プロジェクト固有の除外（ERE）を追加で指定できる。
+    #   1. リポジトリ直下の .precommit-vendor-exclude（1行1正規表現。空行と # 行は無視）
+    #      GUIクライアントや Obsidian git プラグイン等、環境変数を引き継がない起動でも効く。
+    #   2. 環境変数 PRECOMMIT_VENDOR_EXTRA（後方互換）
+    VENDOR_PATTERN='(^|/)(vendor|third_party|third-party|node_modules)/'
+    VENDOR_CONF="$ROOT_DIR/.precommit-vendor-exclude"
+    # [2026-11-01 ADD] 全ファイルを除外してしまう行（空文字列に一致する、または性質の異なる
+    # 複数のパスすべてに一致する正規表現）と不正な正規表現は、警告を出して無視する。
+    # [2026-11-01 MOD] 第2引数で警告の出所（設定ファイルの行 / 環境変数）を切り替える
+    vendor_line_rejected() {
+        local p="$1" src="${2:-.precommit-vendor-exclude の行}" rc=0 probe
+        printf '\n' | grep -qE -e "$p" 2>/dev/null || rc=$?
+        if [ "$rc" -eq 0 ]; then
+            echo "WARNING: $src '$p' は空文字列に一致するため無視します" >&2
+            return 0
+        elif [ "$rc" -ne 1 ]; then
+            echo "WARNING: $src '$p' は正規表現として不正なため無視します" >&2
+            return 0
+        fi
+        for probe in a Z 0 _ src/main.js .x/y-z.sh; do
+            printf '%s\n' "$probe" | grep -qE -e "$p" 2>/dev/null || return 1
+        done
+        echo "WARNING: $src '$p' は任意のパスに一致するため無視します" >&2
+        return 0
+    }
+    if [ -f "$VENDOR_CONF" ]; then
+        while IFS= read -r vline || [ -n "$vline" ]; do
+            vline="${vline%$'\r'}"
+            [ -z "${vline//[[:space:]]/}" ] && continue
+            case "$vline" in \#*) continue ;; esac
+            vendor_line_rejected "$vline" && continue
+            VENDOR_PATTERN="$VENDOR_PATTERN|$vline"
+        done < "$VENDOR_CONF"
+    fi
+    # [2026-11-01 MOD] 環境変数の値にも設定ファイルの各行と同じ検証を適用する
+    if [ -n "${PRECOMMIT_VENDOR_EXTRA:-}" ] \
+        && ! vendor_line_rejected "$PRECOMMIT_VENDOR_EXTRA" "環境変数 PRECOMMIT_VENDOR_EXTRA の値"; then
+        VENDOR_PATTERN="$VENDOR_PATTERN|$PRECOMMIT_VENDOR_EXTRA"
+    fi
 
     HAS_TEST=0
     HAS_SOURCE_WITHOUT_TEST=0
@@ -42,7 +82,6 @@ else
     log_record "$HOOK_NAME" "harness_engineering" "PASS" "No staged files."
 fi
 
-ROOT_DIR=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 TARGET_HOOK=""
 if [ -x "$ROOT_DIR/.harness/hooks/$HOOK_NAME" ]; then
     TARGET_HOOK="$ROOT_DIR/.harness/hooks/$HOOK_NAME"

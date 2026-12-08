@@ -40,6 +40,7 @@ for stack in other kintone-gas; do
   [ -e "$D/.agent/scripts/repo_checkup.sh" ] && fail "client-delivery/$stack: repo_checkup.sh が配布されている"
   [ -e "$D/.agent/scripts/goal_loop.sh" ] && fail "client-delivery/$stack: goal_loop.sh が配布されている"
   [ -e "$D/.agent/scripts/local_delegate.py" ] && fail "client-delivery/$stack: local_delegate.py が配布されている"
+  [ -e "$D/.agent/scripts/agy_edit.py" ] && fail "client-delivery/$stack: agy_edit.py が配布されている"
   for f in deploy_skills.py sync_harness_log.sh sync_to_delivery.sh; do
     [ -f "$D/.agent/scripts/$f" ] || fail "client-delivery/$stack: scripts/$f が配布されていない"
   done
@@ -47,6 +48,7 @@ done
 [ -f "$SCRIPT_DIR/../scripts/repo_checkup.sh" ] || fail "配布元の scripts/repo_checkup.sh が消えている"
 [ -f "$SCRIPT_DIR/../scripts/goal_loop.sh" ] || fail "配布元の scripts/goal_loop.sh が消えている"
 [ -f "$SCRIPT_DIR/../scripts/local_delegate.py" ] || fail "配布元の scripts/local_delegate.py が消えている"
+[ -f "$SCRIPT_DIR/../scripts/agy_edit.py" ] || fail "配布元の scripts/agy_edit.py が消えている"
 
 # update.sh: repo_checkup.sh / goal_loop.sh / local_delegate.py を配布先に入れない（配布済みの古いコピーは除去）。他ファイルは通常どおり同期する
 UPD="$TMP_DIR/update_target"   # update.sh で配置を書き換えるため、他テストと配置を共有しない
@@ -55,6 +57,7 @@ mkdir -p "$UPD"
 cp "$SCRIPT_DIR/../scripts/repo_checkup.sh" "$UPD/.agent/scripts/repo_checkup.sh"
 cp "$SCRIPT_DIR/../scripts/goal_loop.sh" "$UPD/.agent/scripts/goal_loop.sh"
 cp "$SCRIPT_DIR/../scripts/local_delegate.py" "$UPD/.agent/scripts/local_delegate.py"
+cp "$SCRIPT_DIR/../scripts/agy_edit.py" "$UPD/.agent/scripts/agy_edit.py"
 echo "# stale" >> "$UPD/.agent/scripts/sync_to_delivery.sh"
 UPD_OUT=$(cd "$UPD" && bash "$SCRIPT_DIR/../project_template/update.sh" --yes 2>&1) || fail "update.sh が失敗した: $UPD_OUT"
 [ -e "$UPD/.agent/scripts/repo_checkup.sh" ] && fail "update.sh: repo_checkup.sh が配布先に残っている"
@@ -63,6 +66,8 @@ printf '%s\n' "$UPD_OUT" | grep -q 'Only in .*repo_checkup.sh' && fail "update.s
 printf '%s\n' "$UPD_OUT" | grep -q 'Only in .*goal_loop.sh' && fail "update.sh: 同期diffに goal_loop.sh が出ている"
 [ -e "$UPD/.agent/scripts/local_delegate.py" ] && fail "update.sh: local_delegate.py が配布先に残っている"
 printf '%s\n' "$UPD_OUT" | grep -q 'Only in .*local_delegate.py' && fail "update.sh: 同期diffに local_delegate.py が出ている"
+[ -e "$UPD/.agent/scripts/agy_edit.py" ] && fail "update.sh: agy_edit.py が配布先に残っている"
+printf '%s\n' "$UPD_OUT" | grep -q 'Only in .*agy_edit.py' && fail "update.sh: 同期diffに agy_edit.py が出ている"
 cmp -s "$SCRIPT_DIR/../scripts/sync_to_delivery.sh" "$UPD/.agent/scripts/sync_to_delivery.sh" || fail "update.sh: 他ファイルが同期されていない"
 
 # update.sh: project_type.conf の STACK に従い、git_safety.md / coding_standards.md を init.sh と同じ内容に加工して同期する
@@ -128,5 +133,18 @@ grep -q 'HC_''Project' "$INIT_SCRIPT" && fail "init.sh に特定の案件名が�
 
 # 対話プロンプトの 1 番は汎用スタック(other)であること
 grep -q '1) STACK=other' "$INIT_SCRIPT" || fail "init.sh: 対話プロンプトの 1 番が other ではない"
+
+# internal-only: update.sh は抜粋のみを同期し、templates/hooks/scripts を同期しない
+for stack in other kintone-gas; do
+  UPD="$TMP_DIR/internal-only_$stack"
+  UPD_OUT=$(cd "$UPD" && bash "$SCRIPT_DIR/../project_template/update.sh" --yes 2>&1) || fail "internal-only/$stack: update.sh が失敗した: $UPD_OUT"
+  printf '%s\n' "$UPD_OUT" | grep -q '差分なし' || fail "internal-only/$stack: update.sh が差分なしにならない: $UPD_OUT"
+  [ -d "$UPD/.agent/templates" ] && fail "internal-only/$stack: update.sh で templates/ が作成された"
+  [ -d "$UPD/.agent/hooks" ] && fail "internal-only/$stack: update.sh で hooks/ が作成された"
+  [ -d "$UPD/.agent/scripts" ] && fail "internal-only/$stack: update.sh で scripts/ が作成された"
+done
+
+# init.sh ヘッダコメントが 2.10（影響範囲に基づく確認要否）を反映していること
+grep -q '2\.10' "$INIT_SCRIPT" || fail "init.sh ヘッダコメントに 2.10 が記載されていない"
 
 echo "test_init_sh: PASSED"

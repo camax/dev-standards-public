@@ -19,6 +19,7 @@
   * 初回は `dev-standards/hooks/pre-commit` を通常の `core.hooksPath` の配置先に設置し、実行権限と `git config --get core.hooksPath` の値を確認してから自動実行を開始する。
   * フック自身を作成・修正するタスクの最初のコミットも、設置済みフックを通常どおり動かして作成する。存在検査で停止した場合はフックの設置を先に完了し、検査を再実行する。
   * 一時的な `core.hooksPath` の変更や `--no-verify` は使用しない。
+  * クラウド等で `core.hooksPath` を設定できない環境では、コミットの直前に `bash hooks/pre-commit`（init.sh で導入したプロジェクトでは `bash .agent/hooks/pre-commit`）を手動で実行し、その結果（終了コード）を報告する。フックの設定をバイパスしてはならない。
 
 ### 1.4 安全フック導入時の「鶏と卵問題」の回避
 * **概要**: ゴール判定AIループ（`goal_loop.sh` や `vault_goal_loop.sh` 等）は、起動前チェックで安全フック（`.claude/settings.json` の PreToolUse/PostToolUse 等）の存在を要求する設計になっている。しかし「安全フックを導入する」こと自体が `PLAN.md` のタスクである場合、ループ自体がフック未設定エラー（例: `ERROR: .claude/settings.json が無い`）で起動できず詰んでしまう「鶏と卵の問題」が発生する。
@@ -44,6 +45,7 @@
   * `console.log` のデバッグ出力が残っていないか
   * 不要なコメントアウトされた旧コードが残っていないか
   * 文字コード（Shift_JISなど）がターゲット環境と合致しているか
+  * ソースファイル（.sh / .py / .js 等）を変更するコミットに、テストファイルの変更が含まれているか（`hooks/pre-commit` が検査し、無いとコミットを拒否する。第三者コードの除外は環境変数 `PRECOMMIT_VENDOR_EXTRA`、またはリポジトリ直下の `.precommit-vendor-exclude`（1行1正規表現。空文字列や任意のパスに一致する行は警告して無視される。GUIクライアント等、環境変数を引き継がない起動でも効く）で追加でき、両者は併用できる）
 
 ### 2.2 QAスキル (anti_regression_protocol) の強制適用
 * **概要**: 計算ロジックや共通関数の改修、重要なデータのマッピングを伴う変更の場合、`anti_regression_protocol` スキルを適用し、デグレ防止のプロセスを踏みます。

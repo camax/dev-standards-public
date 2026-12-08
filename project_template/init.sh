@@ -9,8 +9,8 @@
 #   client-delivery … クライアント納品あり。ルール一式（rules/ skills/ templates/ hooks/ scripts/
 #                      と project.md / delivery.conf / delivery_allowlist.txt を含む4章・delivery系）を配布する。
 #   internal-only    … 内部利用のみ。git_safety.md の 2.5（エビデンス添付義務）・2.9（成功条件駆動）・
-#                      3.1（検証手順ファースト）と、antigravity_qc_checklist.md の観点C（単純化QC）のみを
-#                      抜粋して配布する。4章・delivery系・hooks/・scripts/・templates/・skills/ は配布しない。
+#                      2.10（影響範囲に基づく確認要否）・3.1（検証手順ファースト）と、antigravity_qc_checklist.md の
+#                      観点C（単純化QC）のみを抜粋して配布する。4章・delivery系・hooks/・scripts/・templates/・skills/ は配布しない。
 #
 # スタック:
 #   kintone-gas … 3.1 に GAS / Kintone JS カスタマイズ向けの書き分けを含める。
@@ -50,7 +50,7 @@ if [ -z "$TYPE" ]; then
   if [ -t 0 ]; then
     echo "プロジェクトタイプを選んでください:"
     echo "  1) client-delivery  (クライアント納品あり案件)"
-    echo "  2) internal-only    (内部利用のみ。例: パーフェクトライフログ)"
+    echo "  2) internal-only    (内部利用のみ。例: 個人開発のアプリ)"
     printf "番号を入力 (1/2): "
     read -r ans
     case "$ans" in
@@ -90,65 +90,9 @@ case "$STACK" in
   *) echo "ERROR: --stack は kintone-gas か other のいずれかを指定してください。" >&2; exit 1 ;;
 esac
 
-# stack=other のとき、<!-- stack:kintone-gas:start/end --> で囲まれたブロックを削除する。
-# stack=kintone-gas のときは、マーカー行だけを取り除いて中身を残す。
-strip_stack() {
-  if [ "$STACK" = "other" ]; then
-    sed '/<!-- stack:kintone-gas:start -->/,/<!-- stack:kintone-gas:end -->/d'
-  else
-    sed -e '/<!-- stack:kintone-gas:start -->/d' -e '/<!-- stack:kintone-gas:end -->/d'
-  fi
-}
+LIB_DIR="$(cd "$(dirname "$0")/lib" && pwd)"
+source "$LIB_DIR/profile.sh"
 
-# 指定した見出し行（正規表現）から、次の "## " または "### " 見出し行の手前までを抜き出す。
-extract_section() {
-  local file="$1" pattern="$2"
-  awk -v pat="$pattern" '
-    $0 ~ pat { on=1 }
-    on && ($0 ~ /^## /|| $0 ~ /^### /) && $0 !~ pat { exit }
-    on { print }
-  ' "$file"
-}
-
-build_git_safety() {
-  if [ "$TYPE" = "client-delivery" ]; then
-    strip_stack < "$SRC/rules/git_safety.md"
-  else
-    {
-      echo "# 🛡️ Git Safety（internal-only プロファイル抜粋）"
-      echo
-      echo "このプロジェクトは internal-only プロファイルのため、dev-standards の"
-      echo "rules/git_safety.md から一部の項目のみを抜粋しています。全文は"
-      echo "dev-standards リポジトリの rules/git_safety.md を参照してください。"
-      echo
-      echo "---"
-      echo
-      extract_section "$SRC/rules/git_safety.md" '^### 2\.5 '
-      echo
-      echo "---"
-      echo
-      extract_section "$SRC/rules/git_safety.md" '^### 2\.9 '
-      echo
-      echo "---"
-      echo
-      extract_section "$SRC/rules/git_safety.md" '^### 3\.1 '
-    } | strip_stack
-  fi
-}
-
-build_qc_checklist() {
-  if [ "$TYPE" = "client-delivery" ]; then
-    cat "$SRC/rules/antigravity_qc_checklist.md"
-  else
-    echo "# 🔍 Antigravity QCチェックリスト（internal-only プロファイル抜粋）"
-    echo
-    echo "internal-only プロファイルのため、観点C（単純化QC）のみを抜粋しています。"
-    echo
-    extract_section "$SRC/rules/antigravity_qc_checklist.md" '^## 観点C'
-    echo
-    extract_section "$SRC/rules/antigravity_qc_checklist.md" '^## 出力形式'
-  fi
-}
 
 if [ "$PRINT_RULES" = "1" ]; then
   echo "===== .agent/rules/git_safety.md ====="
@@ -186,7 +130,7 @@ mkdir -p "$DEST/.agent"
 
 # dev-standards リポジトリ自身の保守用で、配布先には不要なファイル（SRC からの相対パス）。
 # client-delivery のコピー直後に、配布先側のコピーだけから取り除く（SRC は変更しない）。
-DIST_EXCLUDE="scripts/repo_checkup.sh scripts/goal_loop.sh scripts/local_delegate.py"
+DIST_EXCLUDE="scripts/repo_checkup.sh scripts/goal_loop.sh scripts/local_delegate.py scripts/agy_edit.py"
 
 if [ "$TYPE" = "client-delivery" ]; then
   for d in rules skills templates hooks scripts; do
@@ -212,8 +156,7 @@ else
 # 共有ルール（.agent/ をシングルソースとする）
 本プロジェクトは internal-only プロファイルです。
 .agent/rules/ の内容は dev-standards の抜粋であり、全文コピーではありません。
-編集は dev-standards リポジトリ側で行い、反映は init.sh のプロファイル抽出を
-再実行して行うこと（現時点で update.sh はプロファイルに対応していません）。
+編集は dev-standards リポジトリ側で行い、反映は update.sh を実行して行うこと。
 
 ## 常時適用ルール（起動時に自動読込）
 @.agent/rules/git_safety.md
@@ -223,7 +166,7 @@ EOF
 fi
 
 cat > "$DEST/.agent/project_type.conf" <<EOF
-# init.sh が記録したプロジェクトタイプ。update.sh は STACK を参照して rules/ を加工する（TYPE は現時点で参照しない）。
+# init.sh が記録したプロジェクトタイプ。update.sh は TYPE/STACK を参照して .agent/ を同期する。
 TYPE=$TYPE
 STACK=$STACK
 EOF
